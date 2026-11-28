@@ -21,6 +21,7 @@ import SwiftUI
  @Published var shared:[[String:Any]]=[]
  @Published var sharedRoot=""
  @Published var sharedToken=""
+ @Published var signalSummary="아직 조회하지 않았습니다."
  @Published var performanceSummary: String?
  @Published var review:[String:Any]?
  var reviewKey="",generation=0
@@ -30,7 +31,7 @@ import SwiftUI
  var key:String{[exchange,base,side,amount,price].joined(separator:"|")}
  var lastDescription:String{UserDefaults.standard.string(forKey:"trade.last-description:"+savedBase) ?? ""}
  var last:String{UserDefaults.standard.string(forKey:"trade.last:"+savedBase) ?? ""}
- func invalidateAccess(){access=nil;verifiedAt=nil;verifiedRoot="";verifiedToken="";healthSummary=nil}
+ func invalidateAccess(){signalSummary="다시 조회하세요. 서버 설정·권한·화면 상태가 변경됐습니다.";access=nil;verifiedAt=nil;verifiedRoot="";verifiedToken="";healthSummary=nil}
  func save(){guard !busy else{return};do{let u=try TradeAPI.canonical(address).absoluteString.trimmingCharacters(in:CharacterSet(charactersIn:"/"));let secret=try TradeAPI.validateToken(token);try TradeVault.save(secret);UserDefaults.standard.set(u,forKey:"trade.url");savedBase=u;savedToken=secret;address=u;token=secret;review=nil;invalidateAccess();message="저장했습니다. 연결 및 권한 확인을 눌러 서버 역할을 확인하세요."}catch{message=(error as? StrategyError)?.localizedDescription ?? "기기 보안 저장소를 확인하세요."}}
  func forget(){guard !busy else{return};TradeVault.clear();token="";savedToken="";review=nil;invalidateAccess();message="기기 토큰만 삭제했습니다. 거래소 주문은 취소되지 않습니다."}
  func probe(){
@@ -48,11 +49,13 @@ import SwiftUI
  func cancelOrder(){guard !last.isEmpty else{return};call("v1/cancel",["review_id":last,"confirmed":true],"cancel","")}
  func cancel(){generation+=1;task?.cancel();task=nil;busy=false;review=nil;invalidateAccess()}
  func call(_ path:String,_ body:[String:Any]?=nil,_ kind:String="capabilities",_ input:String=""){
-  guard !busy else{return};guard savedMatches()else{message="먼저 현재 주소와 서버 토큰을 저장하세요.";return};if ["v1/preview","v1/submit","v1/cancel"].contains(path) && !canSubmit{message="제어 토큰과 서버 실주문 활성 상태를 연결 및 권한 확인에서 먼저 확인하세요.";return};if kind=="capabilities"{invalidateAccess()};busy=true;generation+=1;let gen=generation,root=savedBase,secret=savedToken;message=kind=="submit" ? "실제 제출 요청 중 · 결과 불명 시 주문 상태를 확인하세요.":"요청 중 · 이전 표시가 최신 상태가 아닐 수 있습니다."
+  guard !busy else{return};if kind=="signals"{signalSummary="새 관측 자료 조회 중 · 이전 표시는 비웠습니다."};guard savedMatches()else{message="먼저 현재 주소와 서버 토큰을 저장하세요.";return};if ["v1/preview","v1/submit","v1/cancel"].contains(path) && !canSubmit{message="제어 토큰과 서버 실주문 활성 상태를 연결 및 권한 확인에서 먼저 확인하세요.";return};if kind=="capabilities"{invalidateAccess()};busy=true;generation+=1;let gen=generation,root=savedBase,secret=savedToken;message=kind=="submit" ? "실제 제출 요청 중 · 결과 불명 시 주문 상태를 확인하세요.":"요청 중 · 이전 표시가 최신 상태가 아닐 수 있습니다."
   task=Task{do{let data=try await TradeAPI.request(base:root,token:secret,path:path,body:body);guard gen==generation,!Task.isCancelled else{return};busy=false;guard savedMatches(),root==savedBase,secret==savedToken else{return};guard input.isEmpty || input==key else{message="입력이 변경돼 이전 응답을 적용하지 않았습니다. 제출했다면 마지막 주문 상태를 확인하세요.";return};guard let j=try JSONSerialization.jsonObject(with:data) as? [String:Any]else{throw StrategyError.invalid("응답 형식 확인 필요")};try render(j,kind,input)}catch{guard gen==generation,!Task.isCancelled else{return};busy=false;invalidateAccess();review=nil;message="요청 실패 · "+((error as? TradeHTTPFailure)?.localizedDescription ?? (error as? StrategyError)?.localizedDescription ?? TradeAPI.transportFailure(path))}}
  }
  func render(_ j:[String:Any],_ kind:String,_ input:String)throws{
-  if kind=="history"{guard let items=j["items"] as? [[String:Any]],items.count<=50 else{throw StrategyError.invalid("공통 주문 응답 확인 필요")};shared=items;sharedRoot=savedBase;sharedToken=savedToken;message="선택 계좌의 서버 검토 기록 최근50개입니다. 실제 체결 내역 전체가 아닙니다."}
+  if kind=="signals"{signalSummary=try SourceSignals.format(j);message="전략 관측을 갱신했습니다. 해당 카드에서 확인하세요."}
+  else if kind=="treasury"{guard j["mode"] as? String == "SHADOW",j["can_move_funds"] as? Bool == false else{throw StrategyError.invalid("모의 보호 응답 확인 필요")};message="수익 회수 · 원금 보호\nSHADOW · \(j["risk"] ?? "UNKNOWN")\n자료 \(j["source"] ?? "NO_DATA")\n회수 후보 \(j["candidate"] ?? "0") USDT\n순실현손익 \(j["net_realized"] ?? "—") · 원금 \(j["principal"] ?? "—")\n레퍼럴 \(j["referral_credited"] ?? "—")\n점검 \((j["blockers"] as? [String] ?? []).joined(separator:", "))\n수동 자료 · 거래소 미검증 · 출금 불가"}
+  else if kind=="history"{guard let items=j["items"] as? [[String:Any]],items.count<=50 else{throw StrategyError.invalid("공통 주문 응답 확인 필요")};shared=items;sharedRoot=savedBase;sharedToken=savedToken;message="선택 계좌의 서버 검토 기록 최근50개입니다. 실제 체결 내역 전체가 아닙니다."}
   else if kind=="preview"{guard let id=j["review_id"] as? String,id.range(of:"^[0-9a-f]{32}$",options:.regularExpression) != nil,j["real_order"] as? Bool==true else{throw StrategyError.invalid("주문 검토 응답 확인 필요")};review=j;reviewKey=input;UserDefaults.standard.set(id,forKey:"trade.last:"+savedBase);UserDefaults.standard.set(reviewText,forKey:"trade.last-description:"+savedBase);message="검토 완료 · 아직 주문을 제출하지 않았습니다."}
   else if kind=="quote"{message="\(j["exchange"] ?? "—") · \(j["symbol"] ?? "—")\n현재가 \(j["price"] ?? "—") \(j["quote_currency"] ?? "—")\n수신 \(j["received_ms"] ?? "—") ms (UTC Unix)\n스냅샷 · 화면에 남은 가격은 변할 수 있습니다."}
   else if kind=="balance"{let rows=j["balances"] as? [[String:Any]] ?? [];message="\(j["exchange"] ?? "—") 계좌 · 조회 당시 잔고\n"+rows.prefix(100).map{"\($0["currency"] ?? "—") 사용가능 \($0["free"] ?? "—") · 주문중 \($0["used"] ?? "—")"}.joined(separator:"\n")}
@@ -130,7 +133,14 @@ struct TradeView:View {
  var ticket:some View{VStack(alignment:.leading,spacing:12){Label("수동 지정가 주문",systemImage:"checkmark.shield").font(.headline).accessibilityAddTraits(.isHeader);Picker("실주문 방향",selection:$store.side){Text("매수").tag("buy");Text("매도").tag("sell")}.pickerStyle(.segmented);TextField("수량 (기준 코인)",text:$store.amount).keyboardType(.decimalPad).textFieldStyle(.roundedBorder);TextField("지정가 (빗썸 KRW · 나머지 USDT)",text:$store.price).keyboardType(.decimalPad).textFieldStyle(.roundedBorder);Button("주문 내용 검토"){store.preview()}.disabled(store.busy || !store.canSubmit).frame(minHeight:44);Text(store.reviewText).font(.caption).textSelection(.enabled);Button("검토한 실제 주문 제출"){confirmSubmit=true}.disabled(store.review==nil || store.busy || !store.canSubmit).frame(minHeight:48).modifier(CareControl());Button("마지막 주문 상태 확인"){store.status()}.frame(minHeight:44);Button("마지막 주문 취소 요청"){confirmCancel=true}.disabled(store.last.isEmpty || store.busy || !store.canSubmit).frame(minHeight:44)}.modifier(CareCard())}
  var performanceCard: some View {
   VStack(alignment: .leading, spacing: 12) {
+   Label("전략 관측 · Gram",systemImage:"waveform.path.ecg").font(.title2.bold())
+   Text(store.signalSummary).font(.callout).textSelection(.enabled)
+   Button("전략 관측 새로 조회"){store.call("v1/research/signals",nil,"signals","")}.disabled(store.busy || !store.savedMatches()).frame(minHeight:44)
+   Text("방향 관측 · 계좌 손익이나 주문 지시가 아닙니다.").font(.caption).foregroundStyle(.secondary)
+   Divider()
    Text("실현손익").font(.title2.bold())
+   Button("수익 회수 · 원금 보호 (SHADOW)"){store.call("v1/treasury/status",nil,"treasury","")}.disabled(store.busy).frame(minHeight:44)
+   Text("Bitget 모의 평가 · 공통 서버 연결 사용 · 이체·출금 불가").font(.caption)
    Text(store.exchange.uppercased() + " · " + store.base).font(.subheadline)
    Text(store.performanceSummary ?? "조회하면 당일·누적 실현손익을 표시합니다.")
     .font(.callout).textSelection(.enabled)
