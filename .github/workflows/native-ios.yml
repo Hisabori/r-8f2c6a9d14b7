@@ -18,6 +18,7 @@ jobs:
           python3 tool/verify_native.py
           brew install xcodegen
           xcodegen generate
+          python3 tool/bootstrap_ort.py
           pod install --repo-update
       - name: Build native device app
         shell: bash
@@ -29,7 +30,7 @@ jobs:
           mkdir -p delivery/Payload
           ditto "$APP" delivery/Payload/CareSuiteNative.app
           cd delivery
-          zip -qry OnCare-Native-0.4.24-unsigned.ipa Payload
+          zip -qry OnCare-Native-0.4.26-unsigned.ipa Payload
           shasum -a 256 *.ipa > SHA256.txt
       - uses: actions/upload-artifact@v4
         with:

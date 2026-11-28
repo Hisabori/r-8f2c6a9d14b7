@@ -11,3 +11,5 @@ signing-store/
 __pycache__/
 
 **/transit-default.json
+
+Dependencies/OnCareORT/onnxruntime.xcframework/

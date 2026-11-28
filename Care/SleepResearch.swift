@@ -1,7 +1,7 @@
 import Foundation
 import AVFoundation
 import CryptoKit
-import onnxruntime_objc
+import OnCareORT
 
 struct SleepResearchSummary: Codable {
     var model = "apsaa-pilot-v1"
@@ -16,8 +16,7 @@ final class SleepResearch {
     static let hash = "ccc3c94646cab11d53fab9d2bedae8c777c3c5ec3f0926a421c35fe44c46400c"
     static var available: Bool { Bundle.main.url(forResource: "research-sleep", withExtension: "onnx") != nil }
     private let lock = NSLock(), queue = DispatchQueue(label: "oncare.research.sleep", qos: .utility)
-    private let environment: ORTEnv
-    private let session: ORTSession
+    private let session: OCORTSession
     private let converter: AVAudioConverter
     private let target: AVAudioFormat
     private var samples = [Float]()
@@ -30,9 +29,7 @@ final class SleepResearch {
         let bytes = try Data(contentsOf: path)
         guard SHA256.hash(data: bytes).map({ String(format: "%02x", $0) }).joined() == Self.hash else { throw CareError.invalid }
         self.target = target; self.converter = converter
-        environment = try ORTEnv(loggingLevel: .error)
-        let options = try ORTSessionOptions(); try options.setIntraOpNumThreads(1)
-        session = try ORTSession(env: environment, modelPath: path.path, sessionOptions: options)
+        session = try OCORTSession(modelPath: path.path, threads: 1)
         samples.reserveCapacity(120000)
     }
     func add(_ buffer: AVAudioPCMBuffer) {
@@ -64,14 +61,11 @@ final class SleepResearch {
             let energy = audio.reduce(0.0) { $0 + Double($1)*Double($1) } / Double(audio.count)
             guard energy >= pow(10, -6.5), audio.filter({ abs($0) >= 0.99 }).count <= 1200 else { throw CareError.invalid }
             let features = try ResearchMel.extract(audio)
-            let bytes = features.withUnsafeBytes { NSMutableData(bytes: $0.baseAddress!, length: $0.count) }
-            let input = try ORTValue(tensorData: bytes, elementType: .float, shape: [1,64,2998])
-            let outputs = try session.run(withInputs: ["log_mel": input], outputNames: ["candidate_probabilities"], runOptions: nil)
-            guard let value = outputs["candidate_probabilities"] else { throw CareError.invalid }
-            let data = try value.tensorData()
-            guard data.length == 8 else { throw CareError.invalid }
+            let bytes = features.withUnsafeBytes { Data($0) }
+            let data = try session.runFloatTensor(bytes, shape: [1,64,2998], inputName: "log_mel", outputName: "candidate_probabilities")
+            guard data.count == 8 else { throw CareError.invalid }
             var probabilities = [Float](repeating: 0, count: 2)
-            probabilities.withUnsafeMutableBytes { data.getBytes($0.baseAddress!, length: 8) }
+            _ = probabilities.withUnsafeMutableBytes { data.copyBytes(to: $0) }
             let score = probabilities[1]
             guard score.isFinite, (0...1).contains(score) else { throw CareError.invalid }
             candidate = Double(score) >= 0.3778610110282898
