@@ -24,6 +24,7 @@ public struct NativeInvestmentView: View {
                     Divider()
                     NavigationLink { PublicMarketResearchView() } label: { Label("실제 청산 · 온체인",systemImage:"waveform.path.ecg").frame(minHeight:44) }
                     NavigationLink { CommunityView() } label: { Label("뉴스 · 국내 커뮤니티",systemImage:"text.bubble").frame(minHeight:44) }
+                    NavigationLink { TradeView() } label: { Label("공통 거래 · 전략 관측 · 원금 보호",systemImage:"shield.lefthalf.filled").frame(minHeight:44) }.accessibilityIdentifier("investment-source-workspace-open")
                     NavigationLink { SettingsView().environmentObject(store) } label: { Label("거래소와 연결 설정", systemImage: "slider.horizontal.3").frame(minHeight: 44) }.accessibilityIdentifier("investment-settings-open")
                 }.modifier(CareCard())
             }.padding(20)
