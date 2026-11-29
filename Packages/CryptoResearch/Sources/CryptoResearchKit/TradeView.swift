@@ -21,6 +21,11 @@ import SwiftUI
  @Published var shared:[[String:Any]]=[]
  @Published var sharedRoot=""
  @Published var sharedToken=""
+ @Published var notificationRevision:Int?
+ @Published var notificationSummary="서버 알림 상태를 조회하세요."
+ @Published var notificationConnected=false
+ var notificationRoot="",notificationToken=""
+ func changeNotifications(_ enabled:Bool){guard let revision=notificationRevision,notificationConnected,savedMatches(),notificationRoot==savedBase,notificationToken==savedToken else{message="현재 서버의 알림 상태를 먼저 조회하세요.";return};call("v1/notifications",["enabled":enabled,"revision":revision,"confirmed":true],"notifications","");notificationRevision=nil}
  @Published var signalSummary="아직 조회하지 않았습니다."
  @Published var performanceSummary: String?
  @Published var review:[String:Any]?
@@ -31,7 +36,7 @@ import SwiftUI
  var key:String{[exchange,base,side,amount,price].joined(separator:"|")}
  var lastDescription:String{UserDefaults.standard.string(forKey:"trade.last-description:"+savedBase) ?? ""}
  var last:String{UserDefaults.standard.string(forKey:"trade.last:"+savedBase) ?? ""}
- func invalidateAccess(){signalSummary="다시 조회하세요. 서버 설정·권한·화면 상태가 변경됐습니다.";access=nil;verifiedAt=nil;verifiedRoot="";verifiedToken="";healthSummary=nil}
+ func invalidateAccess(){notificationRevision=nil;notificationConnected=false;notificationSummary="서버 알림 상태를 다시 조회하세요.";signalSummary="다시 조회하세요. 서버 설정·권한·화면 상태가 변경됐습니다.";access=nil;verifiedAt=nil;verifiedRoot="";verifiedToken="";healthSummary=nil}
  func save(){guard !busy else{return};do{let u=try TradeAPI.canonical(address).absoluteString.trimmingCharacters(in:CharacterSet(charactersIn:"/"));let secret=try TradeAPI.validateToken(token);try TradeVault.save(secret);UserDefaults.standard.set(u,forKey:"trade.url");savedBase=u;savedToken=secret;address=u;token=secret;review=nil;invalidateAccess();message="저장했습니다. 연결 및 권한 확인을 눌러 서버 역할을 확인하세요."}catch{message=(error as? StrategyError)?.localizedDescription ?? "기기 보안 저장소를 확인하세요."}}
  func forget(){guard !busy else{return};TradeVault.clear();token="";savedToken="";review=nil;invalidateAccess();message="기기 토큰만 삭제했습니다. 거래소 주문은 취소되지 않습니다."}
  func probe(){
@@ -53,7 +58,8 @@ import SwiftUI
   task=Task{do{let data=try await TradeAPI.request(base:root,token:secret,path:path,body:body);guard gen==generation,!Task.isCancelled else{return};busy=false;guard savedMatches(),root==savedBase,secret==savedToken else{return};guard input.isEmpty || input==key else{message="입력이 변경돼 이전 응답을 적용하지 않았습니다. 제출했다면 마지막 주문 상태를 확인하세요.";return};guard let j=try JSONSerialization.jsonObject(with:data) as? [String:Any]else{throw StrategyError.invalid("응답 형식 확인 필요")};try render(j,kind,input)}catch{guard gen==generation,!Task.isCancelled else{return};busy=false;invalidateAccess();review=nil;message="요청 실패 · "+((error as? TradeHTTPFailure)?.localizedDescription ?? (error as? StrategyError)?.localizedDescription ?? TradeAPI.transportFailure(path))}}
  }
  func render(_ j:[String:Any],_ kind:String,_ input:String)throws{
-  if kind=="signals"{signalSummary=try SourceSignals.format(j);message="전략 관측을 갱신했습니다. 해당 카드에서 확인하세요."}
+  if kind=="notifications"{guard j["scope"] as? String == "TELEGRAM_NOTIFICATIONS_ONLY",let revision=j["revision"] as? Int,let enabled=j["enabled"] as? Bool,let connected=j["connected"] as? Bool else{throw StrategyError.invalid("알림 상태 응답 확인 필요")};notificationRevision=revision;notificationConnected=connected;notificationRoot=savedBase;notificationToken=savedToken;notificationSummary=(enabled ? "알림 수신 켜짐":"알림 일시정지")+(connected ? " · 봇 제어 경로 연결됨":" · 봇 미연결");message="서버 알림 상태를 갱신했습니다. 매매·출금에는 영향을 주지 않습니다."}
+  else if kind=="signals"{signalSummary=try SourceSignals.format(j);message="전략 관측을 갱신했습니다. 해당 카드에서 확인하세요."}
   else if kind=="treasury"{guard j["mode"] as? String == "SHADOW",j["can_move_funds"] as? Bool == false else{throw StrategyError.invalid("모의 보호 응답 확인 필요")};message="수익 회수 · 원금 보호\nSHADOW · \(j["risk"] ?? "UNKNOWN")\n자료 \(j["source"] ?? "NO_DATA")\n회수 후보 \(j["candidate"] ?? "0") USDT\n순실현손익 \(j["net_realized"] ?? "—") · 원금 \(j["principal"] ?? "—")\n레퍼럴 \(j["referral_credited"] ?? "—")\n점검 \((j["blockers"] as? [String] ?? []).joined(separator:", "))\n수동 자료 · 거래소 미검증 · 출금 불가"}
   else if kind=="history"{guard let items=j["items"] as? [[String:Any]],items.count<=50 else{throw StrategyError.invalid("공통 주문 응답 확인 필요")};shared=items;sharedRoot=savedBase;sharedToken=savedToken;message="선택 계좌의 서버 검토 기록 최근50개입니다. 실제 체결 내역 전체가 아닙니다."}
   else if kind=="preview"{guard let id=j["review_id"] as? String,id.range(of:"^[0-9a-f]{32}$",options:.regularExpression) != nil,j["real_order"] as? Bool==true else{throw StrategyError.invalid("주문 검토 응답 확인 필요")};review=j;reviewKey=input;UserDefaults.standard.set(id,forKey:"trade.last:"+savedBase);UserDefaults.standard.set(reviewText,forKey:"trade.last-description:"+savedBase);message="검토 완료 · 아직 주문을 제출하지 않았습니다."}
@@ -77,7 +83,9 @@ struct TradeView:View {
  @StateObject private var store=TradeStore()
  @State private var confirmSubmit=false
  @State private var confirmCancel=false
- var body:some View{ScrollView{VStack(alignment:.leading,spacing:18){investmentOverview;connection;market;performanceCard;strategyLink;ticket;sharedOrders;guide}.frame(maxWidth:640).padding(20).frame(maxWidth:.infinity)}.background(Color(uiColor:.systemGroupedBackground)).navigationTitle("통합 거래소").scrollDismissesKeyboard(.interactively).onDisappear{store.cancel()}.onReceive(NotificationCenter.default.publisher(for:UIApplication.didEnterBackgroundNotification)){_ in store.cancel()}.onChange(of:store.key){_ in store.review=nil;store.performanceSummary=nil;store.shared=[]}.onChange(of:store.address){_ in store.invalidateAccess();store.review=nil;store.shared=[];store.performanceSummary=nil}.onChange(of:store.token){_ in store.invalidateAccess();store.review=nil;store.shared=[];store.performanceSummary=nil}.confirmationDialog("실제 지정가 주문을 제출할까요?",isPresented:$confirmSubmit,titleVisibility:.visible){Button("실제 주문 제출",role:.destructive){store.submit()};Button("취소",role:.cancel){}}message:{Text(store.reviewText+"\n모의 주문이 아닙니다.")}.alert("거래소에 취소를 요청할까요?",isPresented:$confirmCancel){Button("취소 요청",role:.destructive){store.cancelOrder()};Button("돌아가기",role:.cancel){}}message:{Text(store.lastDescription+"\n이미 체결된 수량은 취소되지 않습니다. 취소 후 주문 상태를 확인하세요.")}}
+ @State private var confirmNotifications=false
+ @State private var notificationTarget=false
+ var body:some View{ScrollView{VStack(alignment:.leading,spacing:18){investmentOverview;connection;market;performanceCard;strategyLink;ticket;sharedOrders;guide}.frame(maxWidth:640).padding(20).frame(maxWidth:.infinity)}.background(Color(uiColor:.systemGroupedBackground)).navigationTitle("통합 거래소").scrollDismissesKeyboard(.interactively).onDisappear{store.cancel()}.onReceive(NotificationCenter.default.publisher(for:UIApplication.didEnterBackgroundNotification)){_ in store.cancel()}.onChange(of:store.key){_ in store.review=nil;store.performanceSummary=nil;store.shared=[]}.onChange(of:store.address){_ in store.invalidateAccess();store.review=nil;store.shared=[];store.performanceSummary=nil}.onChange(of:store.token){_ in store.invalidateAccess();store.review=nil;store.shared=[];store.performanceSummary=nil}.confirmationDialog("실제 지정가 주문을 제출할까요?",isPresented:$confirmSubmit,titleVisibility:.visible){Button("실제 주문 제출",role:.destructive){store.submit()};Button("취소",role:.cancel){}}message:{Text(store.reviewText+"\n모의 주문이 아닙니다.")}.confirmationDialog("우분투 봇 알림 설정을 변경할까요?",isPresented:$confirmNotifications,titleVisibility:.visible){Button(notificationTarget ? "알림 재개":"알림 일시정지"){store.changeNotifications(notificationTarget)};Button("취소",role:.cancel){}}message:{Text("같은 서버에 연결된 모든 기기에 적용됩니다. 매매·출금은 변경하지 않습니다.")}.alert("거래소에 취소를 요청할까요?",isPresented:$confirmCancel){Button("취소 요청",role:.destructive){store.cancelOrder()};Button("돌아가기",role:.cancel){}}message:{Text(store.lastDescription+"\n이미 체결된 수량은 취소되지 않습니다. 취소 후 주문 상태를 확인하세요.")}}
  var investmentOverview: some View {
   VStack(alignment: .leading, spacing: 12) {
    Label("거래 준비 현황", systemImage: "checklist").font(.title2.bold())
@@ -135,6 +143,9 @@ struct TradeView:View {
   VStack(alignment: .leading, spacing: 12) {
    Label("전략 관측 · Gram",systemImage:"waveform.path.ecg").font(.title2.bold())
    Text(store.signalSummary).font(.callout).textSelection(.enabled)
+   Text(store.notificationSummary).font(.caption).foregroundStyle(.secondary)
+   Button("우분투 알림 상태 조회"){store.call("v1/notifications",nil,"notifications","")}.disabled(store.busy || !store.savedMatches()).frame(minHeight:44)
+   HStack{Button("알림 일시정지"){notificationTarget=false;confirmNotifications=true};Button("알림 재개"){notificationTarget=true;confirmNotifications=true}}.disabled(store.busy || store.notificationRevision==nil || !store.notificationConnected || !store.savedMatches()).frame(minHeight:44)
    Button("전략 관측 새로 조회"){store.call("v1/research/signals",nil,"signals","")}.disabled(store.busy || !store.savedMatches()).frame(minHeight:44)
    Text("방향 관측 · 계좌 손익이나 주문 지시가 아닙니다.").font(.caption).foregroundStyle(.secondary)
    Divider()

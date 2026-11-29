@@ -30,7 +30,7 @@ struct TradeHTTPFailure: LocalizedError {
 
 enum TradeAPI {
  static func canonical(_ raw:String)throws->URL {guard let c=URLComponents(string:raw.trimmingCharacters(in:.whitespacesAndNewlines)),c.scheme?.lowercased()=="https",let host=c.host,!host.isEmpty,c.user==nil,c.password==nil,c.query==nil,c.fragment==nil,(c.path.isEmpty || c.path=="/"),let u=c.url else{throw StrategyError.invalid("HTTPS 서버 기본 주소만 입력하세요 (경로·계정·쿼리 제외)")};return u}
- static func allowedPath(_ path:String)->Bool{["v1/research/signals","v1/treasury/status","v1/capabilities","v1/preview","v1/submit","v1/cancel"].contains(path) || path.range(of:"^v1/quote/(binance|bingx|bithumb|bitget)/(BTC|ETH|XRP|SOL|DOGE|ADA)$",options:.regularExpression) != nil || path.range(of:"^v1/performance/(binance|bingx|bithumb|bitget)/(BTC|ETH|XRP|SOL|DOGE|ADA)$",options:.regularExpression) != nil || path.range(of:"^v1/orders/(binance|bingx|bithumb|bitget)$",options:.regularExpression) != nil || path.range(of:"^v1/balances/(binance|bingx|bithumb|bitget)$",options:.regularExpression) != nil || path.range(of:"^v1/order/[0-9a-f]{32}$",options:.regularExpression) != nil}
+ static func allowedPath(_ path:String)->Bool{["v1/notifications","v1/research/signals","v1/treasury/status","v1/capabilities","v1/preview","v1/submit","v1/cancel"].contains(path) || path.range(of:"^v1/quote/(binance|bingx|bithumb|bitget)/(BTC|ETH|XRP|SOL|DOGE|ADA)$",options:.regularExpression) != nil || path.range(of:"^v1/performance/(binance|bingx|bithumb|bitget)/(BTC|ETH|XRP|SOL|DOGE|ADA)$",options:.regularExpression) != nil || path.range(of:"^v1/orders/(binance|bingx|bithumb|bitget)$",options:.regularExpression) != nil || path.range(of:"^v1/balances/(binance|bingx|bithumb|bitget)$",options:.regularExpression) != nil || path.range(of:"^v1/order/[0-9a-f]{32}$",options:.regularExpression) != nil}
 
  static func validateToken(_ raw: String) throws -> String {
   let token = raw.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -61,7 +61,7 @@ enum TradeAPI {
  }
  static func makeRequest(base: String,token: String,path: String,body: [String:Any]? = nil) throws -> URLRequest {
   let root = try canonical(base),secret = try validateToken(token)
-  guard allowedPath(path),(body == nil || ["v1/preview","v1/submit","v1/cancel"].contains(path)) else { throw StrategyError.invalid("서버 요청 경로를 확인하세요.") }
+  guard allowedPath(path),(body == nil || ["v1/notifications","v1/preview","v1/submit","v1/cancel"].contains(path)) else { throw StrategyError.invalid("서버 요청 경로를 확인하세요.") }
   var request = URLRequest(url:URL(string:root.absoluteString.trimmingCharacters(in:CharacterSet(charactersIn:"/"))+"/"+path)!)
   request.timeoutInterval = 15;request.cachePolicy = .reloadIgnoringLocalCacheData
   request.setValue("Bearer "+secret,forHTTPHeaderField:"Authorization");request.setValue("application/json",forHTTPHeaderField:"Accept");request.setValue("no-store",forHTTPHeaderField:"Cache-Control")

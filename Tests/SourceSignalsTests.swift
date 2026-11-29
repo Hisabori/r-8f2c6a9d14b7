@@ -1,6 +1,15 @@
 import XCTest
 @testable import CryptoResearchKit
 final class SourceSignalsTests:XCTestCase {
+ func testNotificationControlRouteIsSeparateFromOrders()throws {
+  XCTAssertTrue(TradeAPI.allowedPath("v1/notifications"))
+  let r=try TradeAPI.makeRequest(base:"https://example.invalid",token:String(repeating:"r",count:32),path:"v1/notifications",body:["enabled":false,"revision":0,"confirmed":true])
+  XCTAssertEqual(r.httpMethod,"POST")
+  XCTAssertEqual(r.url?.path,"/v1/notifications")
+  XCTAssertThrowsError(try TradeAPI.makeRequest(base:"https://example.invalid",token:String(repeating:"r",count:32),path:"v1/research/signals",body:["enabled":false]))
+  XCTAssertFalse(TradeAPI.allowedPath("v1/notifications/execute"))
+ }
+
  func testQuantDetailsAndOldCandle()throws {
   var j=sample();var rows=j["items"] as! [[String:Any]]
   rows[0]["analysis_lines"]=["BTC 상관계수: 0.52 · 베타: 6.88","위험 차원: 2/6 · 확률 점수 아님"];j["items"]=rows
