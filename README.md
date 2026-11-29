@@ -1,4 +1,4 @@
-# 온케어 네이티브 재설계 0.4.0
+# 온케어 네이티브 통합 0.4.27
 
 기존 온케어 SwiftUI 앱을 중심으로 다시 구성한 iPhone 프로젝트입니다. Flutter 실행부·Dart 코드·플랫폼 채널을 포함하지 않습니다. 기존 Flutter 통합 IPA와 원본 세 프로젝트는 보존합니다.
 
@@ -20,6 +20,7 @@ Xcode 26+, XcodeGen, CocoaPods가 필요합니다. 기존에 사용하던 ONNX R
 ```sh
 brew install xcodegen
 python3 tool/verify_native.py
+python3 tool/bootstrap_ort.py
 xcodegen generate
 pod install --repo-update
 xcodebuild -workspace CareSuiteNative.xcworkspace -scheme CareSuiteNative -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO build

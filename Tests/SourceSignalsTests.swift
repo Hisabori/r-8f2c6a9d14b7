@@ -1,6 +1,15 @@
 import XCTest
 @testable import CryptoResearchKit
 final class SourceSignalsTests:XCTestCase {
+ func testQuantDetailsAndOldCandle()throws {
+  var j=sample();var rows=j["items"] as! [[String:Any]]
+  rows[0]["analysis_lines"]=["BTC 상관계수: 0.52 · 베타: 6.88","위험 차원: 2/6 · 확률 점수 아님"];j["items"]=rows
+  XCTAssertTrue(try SourceSignals.format(j,now:now).contains("베타: 6.88"))
+  rows[0]["candle_ms"]=now-600001;j["items"]=rows
+  XCTAssertTrue(try SourceSignals.format(j,now:now).contains("오래된 자료"))
+  rows[0]["analysis_lines"]=["private token should never render"];j["items"]=rows
+  XCTAssertThrowsError(try SourceSignals.format(j,now:now))
+ }
  let now=1_800_000_000_000.0
  func sample()->[String:Any]{["mode":"SHADOW","source":"GRAM_SIGNAL_DATABASE","status":"OBSERVED","execution_enabled":false,"realized_pnl":NSNull(),"items":[["symbol":"BTCUSDT","side":"LONG","candle_ms":now-1000,"observed_ms":now,"version":"4.7.0","flags":["OI_SHOCK"]]]]}
  func testObservationAndFreshness()throws {

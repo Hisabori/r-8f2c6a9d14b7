@@ -17,8 +17,8 @@ settings:
     TARGETED_DEVICE_FAMILY: '1,2'
     CODE_SIGNING_ALLOWED: 'NO'
     CODE_SIGNING_REQUIRED: 'NO'
-    MARKETING_VERSION: '0.4.26'
-    CURRENT_PROJECT_VERSION: '31'
+    MARKETING_VERSION: '0.4.27'
+    CURRENT_PROJECT_VERSION: '32'
 packages:
   CryptoResearch:
     path: Packages/CryptoResearch
