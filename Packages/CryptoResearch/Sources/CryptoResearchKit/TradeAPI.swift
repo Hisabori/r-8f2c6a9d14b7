@@ -29,6 +29,19 @@ struct TradeHTTPFailure: LocalizedError {
 }
 
 enum TradeAPI {
+ static func pairingLink(_ raw:String)throws->(base:String,code:String){
+  guard raw.utf8.count<=2048,let parts=URLComponents(string:raw.trimmingCharacters(in:.whitespacesAndNewlines)),parts.scheme?.lowercased()=="oncare",parts.host=="connect",parts.user==nil,parts.password==nil,parts.fragment==nil,parts.path.isEmpty,let items=parts.queryItems,items.count==2,Set(items.map(\.name))==Set(["server","code"]),let server=items.first(where:{$0.name=="server"})?.value,let code=items.first(where:{$0.name=="code"})?.value,code.range(of:"^[A-F0-9]{12}$",options:.regularExpression) != nil else{throw StrategyError.invalid("서버에서 만든 일회용 연결 링크를 붙여넣으세요.")}
+  return (try canonical(server).absoluteString.trimmingCharacters(in:CharacterSet(charactersIn:"/")),code)
+ }
+ static func redeemPairing(_ raw:String,session:URLSession?=nil)async throws->(base:String,token:String){
+  let link=try pairingLink(raw);var request=URLRequest(url:URL(string:link.base+"/v1/pairing/redeem")!)
+  request.httpMethod="POST";request.timeoutInterval=15;request.cachePolicy = .reloadIgnoringLocalCacheData
+  request.setValue("application/json",forHTTPHeaderField:"Content-Type");request.setValue("no-store",forHTTPHeaderField:"Cache-Control")
+  request.httpBody=try JSONSerialization.data(withJSONObject:["code":link.code])
+  let bytes=try await execute(request,path:"v1/pairing/redeem",session:session)
+  guard let data=try JSONSerialization.jsonObject(with:bytes) as? [String:Any],data["mode"] as? String == "MANUAL_SPOT_TRADE_BRIDGE",let role=data["role"] as? String,["read","control"].contains(role),let token=data["token"] as? String else{throw StrategyError.invalid("간편 연결 응답 확인 필요")}
+  return(link.base,try validateToken(token))
+ }
  static func canonical(_ raw:String)throws->URL {guard let c=URLComponents(string:raw.trimmingCharacters(in:.whitespacesAndNewlines)),c.scheme?.lowercased()=="https",let host=c.host,!host.isEmpty,c.user==nil,c.password==nil,c.query==nil,c.fragment==nil,(c.path.isEmpty || c.path=="/"),let u=c.url else{throw StrategyError.invalid("HTTPS 서버 기본 주소만 입력하세요 (경로·계정·쿼리 제외)")};return u}
  static func allowedPath(_ path:String)->Bool{["v1/notifications","v1/research/signals","v1/treasury/status","v1/capabilities","v1/preview","v1/submit","v1/cancel"].contains(path) || path.range(of:"^v1/quote/(binance|bingx|bithumb|bitget)/(BTC|ETH|XRP|SOL|DOGE|ADA)$",options:.regularExpression) != nil || path.range(of:"^v1/performance/(binance|bingx|bithumb|bitget)/(BTC|ETH|XRP|SOL|DOGE|ADA)$",options:.regularExpression) != nil || path.range(of:"^v1/orders/(binance|bingx|bithumb|bitget)$",options:.regularExpression) != nil || path.range(of:"^v1/balances/(binance|bingx|bithumb|bitget)$",options:.regularExpression) != nil || path.range(of:"^v1/order/[0-9a-f]{32}$",options:.regularExpression) != nil}
 

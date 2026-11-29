@@ -6,6 +6,20 @@ import SwiftUI
  static let links=["https://www.binance.com/en/my/settings/api-management","https://bingx.com/en/accounts/api","https://www.bithumb.com/react/api-support/management-api","https://www.bitget.com/account/newapi"]
  @Published var address=UserDefaults.standard.string(forKey:"trade.url") ?? ""
  @Published var token=TradeVault.read()
+ @Published var pairingLink=""
+ func pair(){
+  guard !busy else{return};let link=pairingLink,oldAddress=address,oldToken=token
+  do{_ = try TradeAPI.pairingLink(link)}catch{message=error.localizedDescription;return}
+  busy=true;generation+=1;let gen=generation;message="일회용 코드로 연결 중 · 자동 재시도하지 않습니다."
+  task=Task{do{
+   let result=try await TradeAPI.redeemPairing(link)
+   guard gen==generation,!Task.isCancelled else{return};busy=false
+   guard address==oldAddress,token==oldToken else{message="설정이 변경되어 연결 결과를 저장하지 않았습니다. 새 코드를 만드세요.";return}
+   try TradeVault.save(result.token);UserDefaults.standard.set(result.base,forKey:"trade.url")
+   savedBase=result.base;savedToken=result.token;address=result.base;token=result.token;pairingLink="";review=nil;invalidateAccess()
+   await Task.yield();guard gen==generation,!Task.isCancelled else{return};call("v1/capabilities")
+  }catch{guard gen==generation,!Task.isCancelled else{return};busy=false;pairingLink="";message="간편 연결 실패 · 링크가 만료되었거나 이미 사용됐을 수 있습니다. 서버에서 새 링크를 만드세요."}}
+ }
  @Published var exchange="binance"
  @Published var base="BTC"
  @Published var side="buy"
@@ -103,7 +117,11 @@ struct TradeView:View {
   VStack(alignment:.leading,spacing:12){
    Label("서버 연결", systemImage:"link").font(.title2.bold()).accessibilityAddTraits(.isHeader)
    Text("거래소 API 키는 Ubuntu 실행 서버에 보관합니다. 앱에는 서버 접근 토큰만 저장하며 모의 전략은 실제 주문을 만들지 않습니다.").font(.caption)
-   Text("서버 주소").font(.headline)
+   Text("간편 연결").font(.headline)
+   SecureField("서버에서 복사한 간편 연결 링크",text:$store.pairingLink).textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder).accessibilityIdentifier("trade-pairing-link")
+   Button("일회용 코드로 간편 연결"){store.pair()}.disabled(store.busy || store.pairingLink.isEmpty).frame(minHeight:44)
+   Text("서버 대시보드의 내 기기 간편 연결에서 만든 링크를 사용하세요. 코드는2분간1회만 유효합니다.").font(.caption).foregroundStyle(.secondary)
+   Text("서버 주소 · 직접 연결").font(.headline)
    TextField("https://기기.개인네트워크.ts.net:8443",text:$store.address).textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder).accessibilityIdentifier("trade-server-address")
    Text("서버 토큰 · 거래소 API 키가 아닙니다").font(.headline)
    SecureField("서버 토큰 값만 입력",text:$store.token).textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder).accessibilityIdentifier("trade-server-token")
